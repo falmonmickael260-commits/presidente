@@ -20,6 +20,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm run test
 RUN npm run build
 
 FROM node:22-alpine AS runner

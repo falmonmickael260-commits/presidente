@@ -3,7 +3,6 @@
 import {
   AnimatePresence,
   motion,
-  useAnimationControls,
   useReducedMotion,
 } from 'framer-motion';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -56,7 +55,6 @@ export function GameTable({
   const [soundOn, setSoundOn] = useState(true);
   const [dealOrigin, setDealOrigin] = useState({ dx: 0, dy: -200 });
   const [dealProgress, setDealProgress] = useState(1);
-  const focusControls = useAnimationControls();
 
   useEffect(() => setSoundOn(sound().isEnabled()), []);
 
@@ -109,15 +107,6 @@ export function GameTable({
     lastShownError.current = room.error;
     director.pushNotice(room.error, 'warn');
   }, [room.error, director]);
-
-  // Micro-zoom sur le centre à chaque pose : le regard suit la carte.
-  useEffect(() => {
-    if (reducedMotion || director.focusToken === 0) return;
-    void focusControls.start({
-      scale: [1, 1.035, 1],
-      transition: { duration: 0.5, times: [0, 0.3, 1], ease: 'easeOut' },
-    });
-  }, [director.focusToken, focusControls, reducedMotion]);
 
   // Pendant la distribution, les compteurs montent au rythme des cartes.
   useEffect(() => {
@@ -172,12 +161,6 @@ export function GameTable({
 
   const playSelected = useCallback(async () => {
     if (selection.selected.length === 0) return;
-    // Position réelle de chaque carte au moment du lancer : la carte part
-    // exactement d'où le joueur la voit.
-    for (const id of selection.selected) {
-      const anchor = read(anchorKeys.card(id));
-      if (anchor) director.noteLaunch(id, anchor);
-    }
     const ids = [...selection.selected];
     selection.clear();
     haptic('impact');
@@ -186,7 +169,7 @@ export function GameTable({
       sound().play('error');
       selection.setSelected(ids);
     }
-  }, [selection, read, director, room, exchangeMode]);
+  }, [selection, room, exchangeMode]);
 
   // Repli : « passer » quitte le pli, « sauter » laisse juste filer le tour.
   const foldTurn = useCallback(async () => {
@@ -358,10 +341,9 @@ export function GameTable({
           </div>
         )}
 
-        <motion.div
-          className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 will-animate"
+        <div
+          className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2"
           style={{ top: `${pileTop}%` }}
-          animate={focusControls}
         >
           <CenterPile
             sets={director.tableSets}
@@ -376,7 +358,7 @@ export function GameTable({
               </div>
             )}
           </AnimatePresence>
-        </motion.div>
+        </div>
 
         <AnimatePresence>
           {view.phase === 'playing' && tableTop && (

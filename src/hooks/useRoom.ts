@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StampedEvent } from '@/game/types';
 import type { PlayerView } from '@/game/view';
+import { isNewerSnapshot } from '@/game/snapshot';
 import type { ServerMessage } from '@/server/protocol';
 import { clearSession, loadSession, saveSession, type StoredSession } from '@/lib/session';
 
@@ -46,6 +47,8 @@ const POLL_AFTER_FAILURES = 2;
  */
 export function useRoom(code: string): RoomHandle {
   const [view, setView] = useState<PlayerView | null>(null);
+  const acceptView = useCallback((next: PlayerView) => setView(current => isNewerSnapshot(current,next) ? next : current), []);
+  const sending = useRef(false);
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [error, setError] = useState<string | null>(null);
   const [events, setEvents] = useState<StampedEvent[]>([]);
@@ -65,6 +68,8 @@ export function useRoom(code: string): RoomHandle {
   }, []);
 
   useEffect(() => {
+    setView(null);
+    setEvents([]);
     setSession(loadSession(code));
   }, [code]);
 
@@ -74,7 +79,7 @@ export function useRoom(code: string): RoomHandle {
         const skew = message.view.serverNow - Date.now();
         skewRef.current = skew;
         setClockSkew(skew);
-        setView(message.view);
+        acceptView(message.view);
         setStatus('live');
         stopPolling();
         retryRef.current = 0;
@@ -93,7 +98,7 @@ export function useRoom(code: string): RoomHandle {
         setStatus('gone');
         break;
     }
-  }, [stopPolling]);
+  }, [stopPolling, acceptView]);
 
   /** Filet de sécurité : un instantané vaut mieux qu'une table figée. */
   const pollOnce = useCallback(async () => {
@@ -107,12 +112,12 @@ export function useRoom(code: string): RoomHandle {
       const skew = body.view.serverNow - Date.now();
       skewRef.current = skew;
       setClockSkew(skew);
-      setView(body.view);
+      acceptView(body.view);
       setStatus((current) => (current === 'live' ? current : 'polling'));
     } catch {
       /* le prochain tour de boucle réessaiera */
     }
-  }, [code]);
+  }, [code, acceptView]);
 
   const startPolling = useCallback(() => {
     if (pollTimer.current) return;
@@ -188,6 +193,8 @@ export function useRoom(code: string): RoomHandle {
         setError('Session expirée. Rejoignez la salle à nouveau.');
         return false;
       }
+      if(sending.current) return false;
+      sending.current = true;
       try {
         const response = await fetch(`/api/rooms/${code}/action`, {
           method: 'POST',
@@ -201,15 +208,15 @@ export function useRoom(code: string): RoomHandle {
           return false;
         }
         const body = (await response.json()) as { view: PlayerView };
-        setView(body.view);
+        acceptView(body.view);
         setError(null);
         return true;
       } catch {
         setError('Connexion perdue. Nouvelle tentative…');
         return false;
-      }
+      } finally { sending.current = false; }
     },
-    [code],
+    [code, acceptView],
   );
 
   const consumeEvents = useCallback((upToSeq: number) => {
